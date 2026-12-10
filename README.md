@@ -1,51 +1,53 @@
-# School DMS: Multi-tenant Document Management Platform
+🇹🇭 ภาษาไทย | [🇬🇧 English](README.en.md)
 
-> A public overview of a production document management system I built for schools.
-> The source code is private (client project). This repo covers the **architecture**, **key design decisions** and **masked screenshots**.
-> Real names, logos, student data and infrastructure details have been removed or blurred.
+# School DMS: ระบบจัดการเอกสารสำหรับสถานศึกษา แบบหลายโรงเรียน (Multi-tenant)
 
-**Role:** Lead developer (architecture, backend, frontend, DevOps), working with an AI-assisted team (PM / architect / UX / QA roles)
-**Timeline:** May – Nov 2026 · 232 commits
+> ภาพรวมของระบบจัดการเอกสารที่ผมพัฒนาให้สถานศึกษาและใช้งานจริง
+> ซอร์สโค้ดเป็นของลูกค้าจึงไม่เปิดเผย repo นี้อธิบาย**สถาปัตยกรรม** **การตัดสินใจออกแบบที่สำคัญ** และ**ภาพหน้าจอที่ปิดข้อมูลแล้ว**
+> ชื่อจริง โลโก้ ข้อมูลนักเรียน และรายละเอียดโครงสร้างพื้นฐานถูกลบหรือเบลอออกทั้งหมด
+
+**บทบาท:** นักพัฒนาหลัก (สถาปัตยกรรม, backend, frontend, DevOps) ทำงานร่วมกับทีม AI ที่แบ่งบทบาท PM / architect / UX / QA
+**ช่วงเวลา:** พ.ค. – พ.ย. 2569 · 232 commit
 
 | | |
 |---|---|
-| **Frontend** | Angular 21 (standalone components, zoneless, signals), custom design system, i18n |
+| **Frontend** | Angular 21 (standalone components, zoneless, signals), design system ที่เขียนเอง, รองรับหลายภาษา |
 | **Backend** | Go · Fiber v2 · GORM · WebSocket hub |
-| **Database** | MySQL / MariaDB (36 tables, shared-schema multi-tenancy) |
-| **AI / OCR** | Google Gemini (field extraction) · Tesseract · Typhoon OCR · AksonOCR |
-| **Storage** | Local disk + encrypted DB chunks + Wasabi (S3-compatible) |
-| **Edge client** | Python scan agent (FastAPI, watchdog, PyMuPDF) on staff PCs |
+| **ฐานข้อมูล** | MySQL / MariaDB (36 ตาราง, multi-tenant แบบใช้ schema ร่วมกัน) |
+| **AI / OCR** | Google Gemini (ดึงข้อมูลเป็นฟิลด์) · Tesseract · Typhoon OCR · AksonOCR |
+| **ที่เก็บไฟล์** | ดิสก์เซิร์ฟเวอร์ + สำเนาเข้ารหัสในฐานข้อมูล + Wasabi (S3-compatible) |
+| **โปรแกรมฝั่งเครื่องผู้ใช้** | Scan Agent ภาษา Python (FastAPI, watchdog, PyMuPDF) ติดตั้งที่เครื่องเจ้าหน้าที่ |
 | **DevOps** | Docker, GitHub Actions → GHCR, Firebase Hosting |
 
-**Scale (from source):** ~40k lines of Go · ~34k lines of TypeScript · ~298 API routes · **761 backend tests + 1,047 frontend tests**, all passing.
+**ขนาดระบบ (นับจากซอร์สโค้ด):** Go ~40,000 บรรทัด · TypeScript ~34,000 บรรทัด · API ~298 route · **เทสต์ backend 761 ตัว + frontend 1,047 ตัว ผ่านทั้งหมด**
 
 ---
 
-## 1. What the system does
+## 1. ระบบนี้ทำอะไร
 
-1. **Document management for school staff.** Department folders with ACLs, version history, full-text and OCR search, PDF watermarking, share links, trash with 30-day retention, and a full audit log.
-2. **Online requests for students and alumni.** Students and alumni request a replacement transcript (ปพ.1 / รบ.), pay the fee by PromptPay QR, upload a slip, track status, and chat with the finance team when there is an outstanding balance.
-3. **Multi-tenant SaaS.** Many schools share one deployment. Data, branding, quotas and settings are isolated per school, and a platform admin manages the school lifecycle (create, suspend, restore, purge).
+1. **จัดการเอกสารของเจ้าหน้าที่** โฟลเดอร์แยกตามแผนกพร้อมสิทธิ์รายโฟลเดอร์ ประวัติเวอร์ชัน ค้นหาเต็มข้อความและข้อความจาก OCR ลายน้ำ PDF ลิงก์แชร์ ถังขยะเก็บ 30 วัน และบันทึกการใช้งาน (audit log) ทุกครั้ง
+2. **คำร้องออนไลน์สำหรับนักเรียนและศิษย์เก่า** ยื่นขอใบแทนระเบียนแสดงผลการเรียน (ปพ.1 / รบ.) ชำระค่าธรรมเนียมผ่าน QR PromptPay แนบสลิป ติดตามสถานะ และแชตกับฝ่ายการเงินเมื่อมียอดค้างชำระ
+3. **SaaS แบบหลายโรงเรียน** หลายสถานศึกษาใช้ระบบชุดเดียวกัน แต่ข้อมูล แบรนด์ โควตา และการตั้งค่าแยกขาดจากกัน มีผู้ดูแลแพลตฟอร์มคอยสร้าง ระงับ กู้คืน และลบสถานศึกษา
 
-Four user groups, each with its own login and token type:
+ผู้ใช้มี 4 กลุ่ม แต่ละกลุ่มมีทางเข้าและ token ของตัวเอง
 
-| Group | Login | Token |
+| กลุ่ม | วิธีล็อกอิน | Token |
 |---|---|---|
-| Staff | username + password | JWT 8h + rotating refresh token 30d |
-| Current students | national ID + date of birth | separate JWT secret, 2h |
-| Alumni | email + 6-digit OTP (after manual KYC) | separate JWT secret, 2h |
-| Platform admin | separate credential set | staff JWT + `platform` org scope |
+| เจ้าหน้าที่ | ชื่อผู้ใช้ + รหัสผ่าน | JWT 8 ชม. + refresh token หมุนใช้ครั้งเดียว 30 วัน |
+| นักเรียนปัจจุบัน | เลขบัตรประชาชน + วันเกิด | JWT คนละ secret, 2 ชม. |
+| ศิษย์เก่า | อีเมล + OTP 6 หลัก (หลังเจ้าหน้าที่ตรวจ KYC) | JWT คนละ secret, 2 ชม. |
+| ผู้ดูแลแพลตฟอร์ม | บัญชีแยกชุด | JWT เจ้าหน้าที่ + ขอบเขต org `platform` |
 
 ---
 
-## 2. System architecture
+## 2. สถาปัตยกรรมระบบ
 
 ```mermaid
 flowchart LR
-    subgraph Clients
-        A1[Staff<br/>Angular SPA]
-        A2[Student / Alumni<br/>Portal]
-        A3[Platform Admin<br/>Console]
+    subgraph Clients["ผู้ใช้งาน"]
+        A1[เจ้าหน้าที่<br/>Angular SPA]
+        A2[นักเรียน / ศิษย์เก่า<br/>Portal]
+        A3[ผู้ดูแลแพลตฟอร์ม<br/>Console]
         SA[Local Scan Agent<br/>Python · watchdog]
     end
 
@@ -53,21 +55,21 @@ flowchart LR
         CDN[Static Hosting<br/>Firebase / CDN]
     end
 
-    subgraph API["Go API · Fiber (single binary)"]
-        MW[Middleware chain<br/>recover → log → security headers<br/>→ CORS → rate limit → JWT → auth snapshot]
-        H[Handlers<br/>documents · petitions · obligations<br/>OCR · storage · platform admin]
-        WS[WebSocket hub<br/>one-time ticket auth]
-        WK[Background workers<br/>trash purge · chat archive<br/>split cleanup · risk alerts]
+    subgraph API["Go API · Fiber (ไบนารีเดียว)"]
+        MW[ชุด Middleware<br/>recover → log → security headers<br/>→ CORS → rate limit → JWT → auth snapshot]
+        H[Handlers<br/>เอกสาร · คำร้อง · ยอดค้าง<br/>OCR · storage · platform admin]
+        WS[WebSocket hub<br/>ยืนยันตัวด้วยตั๋วใช้ครั้งเดียว]
+        WK[Background workers<br/>ล้างถังขยะ · archive แชต<br/>ล้างงานตัดค้าง · แจ้งเตือนความเสี่ยง]
     end
 
-    subgraph Data
-        DB[(MySQL / MariaDB<br/>org_id on every row)]
-        FS[(Local disk<br/>./uploads, gzip)]
-        S3[(Wasabi S3<br/>AES-256-GCM, org prefix)]
+    subgraph Data["ข้อมูล"]
+        DB[(MySQL / MariaDB<br/>มี org_id ทุกแถว)]
+        FS[(ดิสก์เซิร์ฟเวอร์<br/>./uploads, gzip)]
+        S3[(Wasabi S3<br/>AES-256-GCM, prefix ตาม org)]
     end
 
-    subgraph External
-        GEM[Gemini<br/>field extraction]
+    subgraph External["บริการภายนอก"]
+        GEM[Gemini<br/>ดึงฟิลด์]
         OCR[Tesseract / Typhoon / Akson]
         SMTP[SMTP mail]
     end
@@ -83,169 +85,171 @@ flowchart LR
     WS --> DB
 ```
 
-More diagrams (request lifecycle, upload pipeline, petition state machine, data model): **[docs/architecture.md](docs/architecture.md)**
+แผนภาพเพิ่มเติม (วงจรชีวิตคำขอ, ขั้นตอนอัปโหลด, การตัด PDF ด้วย AI, โครงสร้างข้อมูล, การ deploy): **[docs/architecture.md](docs/architecture.md)**
 
-### Layering rules I enforced
+### กฎการแบ่งชั้นที่บังคับใช้
 
-- **All authorization happens on the server.** The UI only hides buttons. Every rule (ACL, tenant, workflow gate) is checked in Go.
-- **The tenant comes from the signed token, never from the request body.** Every data-access function takes `orgID` as its first parameter.
-- **Additive-only schema changes.** New columns are nullable or have defaults, so old and new code can run against the same database.
-- **Architecture tests.** Some tests scan the source tree and fail the build when a rule is broken, for example "every table with `org_id` must be in the tenant purge order" or "platform-admin routes must sit behind the admin guard".
+- **ตรวจสิทธิ์ทั้งหมดที่เซิร์ฟเวอร์** หน้าเว็บทำแค่ซ่อนปุ่ม กฎทุกข้อ (ACL, โรงเรียน, ด่านใน workflow) ตรวจในโค้ด Go
+- **รู้ว่าเป็นโรงเรียนไหนจาก token ที่เซิร์ฟเวอร์เซ็นเท่านั้น** ไม่เชื่อค่าที่ผู้ใช้ส่งมา ทุกฟังก์ชันที่เข้าถึงข้อมูลรับ `orgID` เป็นพารามิเตอร์แรก
+- **เปลี่ยน schema แบบเพิ่มอย่างเดียว (additive)** คอลัมน์ใหม่ต้อง nullable หรือมีค่าเริ่มต้น โค้ดเก่าและใหม่จึงรันกับฐานข้อมูลเดียวกันได้
+- **เทสต์เชิงสถาปัตยกรรม** มีเทสต์ที่สแกนซอร์สโค้ดแล้วทำให้ build ล้มเมื่อฝ่าฝืนกฎ เช่น "ทุกตารางที่มี `org_id` ต้องอยู่ในลำดับการลบโรงเรียน" หรือ "route ของผู้ดูแลแพลตฟอร์มต้องอยู่หลังด่านตรวจสิทธิ์"
 
 ---
 
-## 3. Screenshots (masked)
+## 3. ภาพหน้าจอ (ปิดข้อมูลแล้ว)
 
-| Portal selection | Staff dashboard |
+| เลือกกลุ่มผู้ใช้ | Dashboard เจ้าหน้าที่ |
 |---|---|
-| ![Portal selection](docs/screenshots/01-portal-select.png) | ![Dashboard](docs/screenshots/02-dashboard.png) |
-| **Petition inbox (staff)** | **Petition review & approval** |
-| ![Petition inbox](docs/screenshots/03-petition-inbox.png) | ![Petition review](docs/screenshots/04-petition-review-approval.png) |
-| **AI OCR: split one scanned PDF into 40 student records** | **Document version history** |
-| ![AI split](docs/screenshots/05-ai-ocr-split-confirm.png) | ![Version history](docs/screenshots/06-version-history.png) |
-| **Alumni self-service portal** | |
-| ![Alumni portal](docs/screenshots/07-alumni-portal.png) | |
+| ![เลือกกลุ่มผู้ใช้](docs/screenshots/01-portal-select.png) | ![Dashboard](docs/screenshots/02-dashboard.png) |
+| **กล่องคำร้อง (เจ้าหน้าที่)** | **ตรวจและอนุมัติคำร้อง** |
+| ![กล่องคำร้อง](docs/screenshots/03-petition-inbox.png) | ![ตรวจคำร้อง](docs/screenshots/04-petition-review-approval.png) |
+| **AI OCR: ตัด PDF สแกนไฟล์เดียวเป็นเอกสารนักเรียน 40 คน** | **ประวัติเวอร์ชันเอกสาร** |
+| ![ตัดเอกสารด้วย AI](docs/screenshots/05-ai-ocr-split-confirm.png) | ![ประวัติเวอร์ชัน](docs/screenshots/06-version-history.png) |
+| **Portal ศิษย์เก่า** | |
+| ![Portal ศิษย์เก่า](docs/screenshots/07-alumni-portal.png) | |
 
-> School logo, staff and student names, student IDs, transcript content and payment-slip images are blurred. All data shown is test data.
+> เบลอโลโก้โรงเรียน ชื่อเจ้าหน้าที่และนักเรียน รหัสนักเรียน เนื้อหาใบ รบ. และภาพสลิปโอนเงินแล้ว ข้อมูลทั้งหมดในภาพเป็นข้อมูลทดสอบ
 
 ---
 
-## 4. Problems & solutions
+## 4. ปัญหาและวิธีแก้
 
-### 4.1 One database, many schools: preventing cross-tenant data leaks
+### 4.1 ฐานข้อมูลเดียวใช้หลายโรงเรียน: กันข้อมูลรั่วข้ามโรงเรียน
 
-**Problem.** A separate database per school was too expensive to run and maintain. With one shared schema, a single query that forgets `WHERE org_id = ?` leaks one school's student records to another school.
+**ปัญหา** แยกฐานข้อมูลต่อโรงเรียนมีต้นทุนสูงและดูแลยาก แต่ถ้าใช้ schema ร่วมกัน query เดียวที่ลืม `WHERE org_id = ?` ก็ทำให้ข้อมูลนักเรียนของโรงเรียนหนึ่งไปโผล่ที่อีกโรงเรียน
 
-**Solution.**
-- Shared schema with an `org_id` column on every tenant table (only 4 platform-level tables are exempt).
-- `org_id` is resolved **only** from the server-signed JWT (staff) or from the matched row at login (students and alumni). The request body is never trusted.
-- Every store function has the signature `func X(orgID string, ...)`. The few lookups that run before the org is known (login, refresh, share link) are named and reviewed separately.
-- Wasabi object keys are always `<org_id>/...` and are built by one central function that validates the org id and sanitizes paths (no path traversal).
-- Tenant deletion is soft-delete → preview → typed confirmation → purge in a **child-before-parent order**. A test fails if a new table with `org_id` is not in that order.
+**วิธีแก้**
+- ใช้ schema ร่วม มีคอลัมน์ `org_id` ในทุกตารางของโรงเรียน (ยกเว้นตารางระดับแพลตฟอร์ม 4 ตาราง)
+- หา `org_id` จาก JWT ที่เซิร์ฟเวอร์เซ็น (เจ้าหน้าที่) หรือจากแถวข้อมูลที่ตรงตอนล็อกอิน (นักเรียน ศิษย์เก่า) **เท่านั้น** ไม่เชื่อค่าใน request body
+- ฟังก์ชันชั้นข้อมูลทุกตัวมีรูปแบบ `func X(orgID string, ...)` ส่วนการค้นที่ต้องทำก่อนรู้โรงเรียน (ล็อกอิน, refresh, ลิงก์แชร์) มีไม่กี่ตัว ตั้งชื่อแยกและรีวิวแยก
+- key ของไฟล์บน Wasabi ขึ้นต้นด้วย `<org_id>/` เสมอ และสร้างจากฟังก์ชันกลางตัวเดียวที่ตรวจรูปแบบ org และทำความสะอาด path (กัน path traversal)
+- การลบโรงเรียนเป็นขั้นตอน: ลบแบบ soft → ดูตัวอย่าง → พิมพ์ยืนยัน → purge ตาม**ลำดับลูกก่อนแม่** ถ้าเพิ่มตารางใหม่ที่มี `org_id` แต่ไม่ใส่ในลำดับนี้ เทสต์จะล้ม
 
-### 4.2 Duplicate uploads from three entry points, with a race condition
+### 4.2 เอกสารซ้ำจาก 3 ทางเข้า และปัญหาอัปโหลดชนกัน
 
-**Problem.** Documents arrive from the web uploader, the scan agent on staff PCs, and the PDF split tool. Duplicates wasted storage and AI credits. A plain "check, then insert" approach also failed when two uploads of the same file landed at the same moment.
+**ปัญหา** เอกสารเข้าระบบได้ 3 ทาง คือ อัปโหลดผ่านเว็บ, Scan Agent ที่เครื่องเจ้าหน้าที่ และเครื่องมือตัด PDF เอกสารซ้ำกินพื้นที่และเครดิต AI โดยเปล่าประโยชน์ และวิธี "ตรวจก่อนแล้วค่อยบันทึก" แบบธรรมดาจะพังเมื่อไฟล์เดียวกันถูกส่งมาพร้อมกัน 2 คำขอ (race condition)
 
-**Solution.**
+**วิธีแก้**
 ```mermaid
 sequenceDiagram
     participant UI as Angular / Scan Agent
     participant API as Go API
-    participant L as Per-org hash lock (in-memory)
+    participant L as ตัวล็อกแฮชต่อ org (in-memory)
     participant DB as MySQL
-    UI->>API: pre-flight duplicate check (SHA-256 x 1..100, rate-limited)
-    API-->>UI: early warning (before upload)
-    UI->>API: upload document (multipart)
-    API->>API: recompute SHA-256 on original bytes (never trust client hash)
+    UI->>API: ตรวจซ้ำล่วงหน้า (SHA-256 ครั้งละ 1..100 ไฟล์, จำกัดอัตรา)
+    API-->>UI: เตือนก่อนอัปโหลดจริง
+    UI->>API: อัปโหลดเอกสาร (multipart)
+    API->>API: คำนวณ SHA-256 จากไบต์ต้นฉบับเอง (ไม่เชื่อแฮชจาก client)
     API->>L: lock(org, hash)
-    API->>DB: SELECT ... WHERE org_id=? AND content_hash=? AND folder readable
-    alt duplicate
-        API-->>UI: 409 DUPLICATE_DOCUMENT (+ up to 5 matches)
-    else new
-        API->>API: write file, OCR, quota, AI credit
-        API->>DB: INSERT document
+    API->>DB: SELECT ... WHERE org_id=? AND content_hash=? เฉพาะโฟลเดอร์ที่อ่านได้
+    alt ซ้ำ
+        API-->>UI: 409 DUPLICATE_DOCUMENT (+ รายการที่ซ้ำสูงสุด 5 รายการ)
+    else ใหม่
+        API->>API: เขียนไฟล์, OCR, นับโควตา, หักเครดิต AI
+        API->>DB: INSERT เอกสาร
         API-->>UI: 201
     end
     API->>L: unlock
 ```
-- Two hashes with different jobs: `content_hash` (original bytes, used for dedup) and `file_hash` (bytes stored after gzip, used for integrity).
-- The duplicate check runs **before** OCR, quota accounting and AI billing, so a rejected file costs nothing.
-- Files in trash still count as duplicates, and the user is asked to restore the original instead. The source of a split is excluded, because new documents are supposed to come from it.
+- เก็บแฮช 2 ค่าที่ใช้ต่างกัน: `content_hash` (ไบต์ต้นฉบับ ใช้กันซ้ำ) และ `file_hash` (ไบต์ที่เก็บจริงหลัง gzip ใช้ตรวจความสมบูรณ์)
+- ตรวจซ้ำ**ก่อน** OCR, นับโควตา และหักเครดิต AI ไฟล์ที่ถูกปฏิเสธจึงไม่เสียค่าใช้จ่ายใดๆ
+- เอกสารในถังขยะยังนับว่าซ้ำ ระบบแนะนำให้กู้คืนของเดิมแทน ส่วนต้นฉบับที่ถูกตัดไม่นับ เพราะเอกสารใหม่ตั้งใจให้เกิดจากต้นฉบับนั้น
 
-### 4.3 OCR at scale without burning the AI budget
+### 4.3 OCR ปริมาณมากโดยไม่เผางบ AI
 
-**Problem.** Schools scan stacks of transcripts as one PDF (40+ students per file). Sending every page to an LLM is slow and expensive, and LLM output can be wrong.
+**ปัญหา** โรงเรียนสแกนใบ รบ. ทั้งห้องรวมเป็น PDF ไฟล์เดียว (40 คนขึ้นไปต่อไฟล์) ถ้าส่งทุกหน้าให้ LLM จะช้าและแพง และผลจาก LLM ก็ผิดได้
 
-**Solution: a cheapest-first pipeline.**
-1. Read the PDF text layer. If it contains more than 50 Thai characters, the PDF is digital and no AI is used.
-2. Otherwise render the page at 350 DPI and ask Gemini for structured fields (student ID, name, year, document number).
-3. If fields are missing, fall back to the OCR engine the school chose (Tesseract, Typhoon or Akson), then validate with rules (for example the 13-digit national ID checksum).
-4. Pages are processed 3 at a time in parallel.
+**วิธีแก้: pipeline ที่ใช้วิธีถูกที่สุดก่อน**
+1. อ่านชั้นข้อความของ PDF ถ้ามีอักษรไทยเกิน 50 ตัว ถือว่าเป็น PDF ดิจิทัล ไม่ต้องใช้ AI
+2. ถ้าไม่ใช่ แปลงหน้าเป็นภาพ 350 DPI แล้วให้ Gemini ดึงฟิลด์ (รหัสนักเรียน ชื่อ ปี เลขที่เอกสาร)
+3. ถ้าฟิลด์ไม่ครบ ใช้ OCR ที่โรงเรียนเลือก (Tesseract, Typhoon หรือ Akson) แล้วตรวจด้วยกฎ เช่น ตรวจหลักเลขบัตรประชาชน 13 หลัก
+4. ประมวลผลขนานครั้งละ 3 หน้า
 
-**Billing model: reserve → commit → discard.** A split job reserves credits. Credits are committed only after the split pieces are stored, and discarded if the user cancels or the job is stale for more than 24h. When credits run out, the system **degrades to plain OCR** and keeps working, with warnings at 20/15/10/5% remaining.
+**การหักเครดิต: จอง → ยืนยัน → ยกเลิก (reserve → commit → discard)** งานตัดเอกสารจองเครดิตไว้ก่อน หักจริงเมื่อจัดเก็บชิ้นที่ตัดสำเร็จแล้วเท่านั้น และคืนเครดิตเมื่อผู้ใช้ยกเลิกหรืองานค้างเกิน 24 ชม. เมื่อเครดิตหมด ระบบ**ถอยไปใช้ OCR ปกติ**และยังทำงานต่อได้ โดยเตือนเมื่อเหลือ 20/15/10/5%
 
-### 4.4 A two-gate approval workflow under concurrency
+### 4.4 Approval 2 ขั้นตอน ที่ต้องรองรับการกดพร้อมกัน
 
-**Problem.** A replacement transcript must not be issued while the requester has unpaid dues, or before finance confirms the fee transfer. Several staff members work the same queue, so two clicks can collide.
+**ปัญหา** ห้ามออกใบแทน รบ. ถ้าผู้ยื่นยังมียอดค้างชำระ หรือฝ่ายการเงินยังไม่ยืนยันการโอนค่าธรรมเนียม และเจ้าหน้าที่หลายคนทำงานในคิวเดียวกัน การกด 2 ครั้งพร้อมกันจึงชนกันได้
 
-**Solution: an explicit state machine with compare-and-set transitions.**
+**วิธีแก้: state machine ชัดเจน และเปลี่ยนสถานะแบบ compare-and-set**
 ```mermaid
 stateDiagram-v2
-    [*] --> pending_review: request submitted
-    pending_review --> cleared: finance finds no dues
-    pending_review --> obligation_found: dues found (note required)
-    obligation_found --> payment_reported: requester uploads slip
-    obligation_found --> deferral_requested: asks to defer (≤180 days)
-    deferral_requested --> deferred: approved
-    deferral_requested --> obligation_found: rejected (reason required)
+    [*] --> pending_review: ยื่นคำขอ
+    pending_review --> cleared: การเงินตรวจแล้วไม่พบยอดค้าง
+    pending_review --> obligation_found: พบยอดค้าง (ต้องระบุข้อความ)
+    obligation_found --> payment_reported: ผู้ยื่นแนบสลิป
+    obligation_found --> deferral_requested: ขอผ่อนผัน (ไม่เกิน 180 วัน)
+    deferral_requested --> deferred: อนุมัติ
+    deferral_requested --> obligation_found: ไม่อนุมัติ (ต้องมีเหตุผล)
     deferred --> payment_reported
-    payment_reported --> resolved: finance confirms transfer
-    payment_reported --> obligation_found: transfer not found
+    payment_reported --> resolved: การเงินยืนยันยอดโอน
+    payment_reported --> obligation_found: ไม่พบยอดโอน
     cleared --> [*]
     resolved --> [*]
 ```
-- Each transition is `UPDATE ... SET status = B WHERE id = ? AND status = A`. If no row is affected, the API returns **409** and the UI reloads.
-- **Gate 1 (registrar):** a petition can move to `in_progress` or `approved` only when its obligation check is cleared or resolved.
-- **Gate 2 (finance):** if the fee is above 0 and a slip is attached, finance must confirm the transfer first.
-- `approved` and `rejected` are terminal and cannot be edited.
-- Finance chats with the requester through a WebSocket. A browser cannot send an `Authorization` header on a WebSocket, so the client first gets a **45-second, single-use ticket**. Caps apply per user, per room and globally (1,500), idle connections are closed after 75s, and finance-internal notes are never sent to the requester.
+- ทุกการเปลี่ยนสถานะคือ `UPDATE ... SET status = B WHERE id = ? AND status = A` ถ้าไม่มีแถวถูกแก้ API ตอบ **409** แล้วหน้าเว็บโหลดข้อมูลใหม่
+- **ด่านที่ 1 (ทะเบียน):** คำร้องเลื่อนเป็น `in_progress` หรือ `approved` ได้เมื่อผลตรวจยอดค้างเป็น cleared หรือ resolved แล้วเท่านั้น
+- **ด่านที่ 2 (การเงิน):** ถ้าค่าธรรมเนียมมากกว่า 0 และมีสลิป ฝ่ายการเงินต้องยืนยันการโอนก่อน
+- `approved` และ `rejected` เป็นสถานะจบ แก้ไขไม่ได้
+- ฝ่ายการเงินแชตกับผู้ยื่นผ่าน WebSocket เบราว์เซอร์ใส่ header `Authorization` ใน WebSocket ไม่ได้ client จึงขอ**ตั๋วอายุ 45 วินาทีที่ใช้ได้ครั้งเดียว**ก่อน มีเพดานการเชื่อมต่อต่อผู้ใช้ ต่อห้อง และทั้งระบบ (1,500) ตัดการเชื่อมต่อที่เงียบเกิน 75 วินาที และบันทึกภายในของฝ่ายการเงินไม่ถูกส่งให้ผู้ยื่นเด็ดขาด
 
-### 4.5 Stateless JWT, but disabling an account must take effect at once
+### 4.5 ใช้ JWT แบบ stateless แต่ระงับบัญชีต้องมีผลทันที
 
-**Problem.** A JWT stays valid until it expires. A suspended staff member, or one whose role changed, would keep old permissions for up to 8 hours.
+**ปัญหา** JWT ใช้ได้จนกว่าจะหมดอายุ เจ้าหน้าที่ที่ถูกระงับหรือถูกเปลี่ยนบทบาทจะยังใช้สิทธิ์เดิมได้นานสูงสุด 8 ชม.
 
-**Solution.**
-- **Auth snapshot:** every request re-reads role, department and status from the database through a 20-second per-user cache, so permissions are never taken from the token.
-- A `token_valid_after` timestamp on the user row revokes all older tokens after a password change or forced logout (`401 SESSION_REVOKED`).
-- **Three separate signing keys** for staff, students and alumni. A student token (weaker credential: ID + birthday) cannot be replayed against staff routes.
-- If the status lookup fails because of an infrastructure error, the API returns **503, not 401**, so the SPA does not log every user out during a DB blip.
+**วิธีแก้**
+- **Auth snapshot:** ทุกคำขออ่านบทบาท แผนก และสถานะบัญชีจากฐานข้อมูลใหม่ ผ่านแคช 20 วินาทีต่อผู้ใช้ ไม่ใช้สิทธิ์ที่อยู่ใน token
+- คอลัมน์ `token_valid_after` ในแถวผู้ใช้ ทำให้ token ที่ออกก่อนเวลานั้นใช้ไม่ได้ทันทีหลังเปลี่ยนรหัสผ่านหรือบังคับออกจากระบบ (`401 SESSION_REVOKED`)
+- **กุญแจเซ็น 3 ชุด** สำหรับเจ้าหน้าที่ นักเรียน และศิษย์เก่า token นักเรียน (เครดิตอ่อนกว่า: เลขบัตร + วันเกิด) จึงเอาไปใช้กับ route เจ้าหน้าที่ไม่ได้
+- ถ้าอ่านสถานะไม่ได้เพราะระบบขัดข้อง API ตอบ **503 ไม่ใช่ 401** หน้าเว็บจึงไม่เตะผู้ใช้ทุกคนออกตอนฐานข้อมูลสะดุด
 
-### 4.6 A schema change that locked everyone out, and the safety net that followed
+### 4.6 การเปลี่ยน schema ที่ทำให้ล็อกอินไม่ได้ทั้งระบบ และตาข่ายที่สร้างตามมา
 
-**Problem.** A new column on `users` was deployed to a database created before that column existed. The auth query failed on every request, the error was read as "account disabled", and nobody could log in.
+**ปัญหา** เพิ่มคอลัมน์ใหม่ในตาราง `users` แล้ว deploy ไปยังฐานข้อมูลที่สร้างไว้ก่อนมีคอลัมน์นั้น query ตรวจสิทธิ์จึงล้มทุกคำขอ และข้อผิดพลาดถูกตีความว่า "บัญชีถูกปิด" ไม่มีใครล็อกอินได้เลย
 
-**Solution (3 layers).**
-1. At boot, critical columns are back-filled if missing.
-2. A generic **additive safety net** creates missing tables and columns. It never alters types or drops anything, and it is safe to run repeatedly. It deliberately skips `org_id`, which needs a backfill first.
-3. The auth layer distinguishes "cannot read status" (503) from "disabled" (401).
+**วิธีแก้ (3 ชั้น)**
+1. ตอนบูต เติมคอลัมน์สำคัญที่ขาดให้อัตโนมัติ
+2. **ตาข่ายแบบ additive** สร้างตารางและคอลัมน์ที่ขาด ไม่แก้ชนิดข้อมูล ไม่ลบอะไร และรันซ้ำได้ปลอดภัย โดยจงใจไม่เพิ่ม `org_id` เพราะต้อง backfill ก่อน
+3. ชั้นยืนยันตัวตนแยก "อ่านสถานะไม่ได้" (503) ออกจาก "บัญชีถูกปิด" (401)
 
-### 4.7 Files must survive disk loss on ephemeral hosts
+### 4.7 ไฟล์ต้องไม่หายแม้ดิสก์ของโฮสต์เป็นแบบชั่วคราว
 
-**Problem.** Some hosting targets have ephemeral disks, and a redeploy could silently lose uploaded documents.
+**ปัญหา** โฮสต์บางแบบมีดิสก์ชั่วคราว deploy ใหม่แล้วไฟล์เอกสารที่อัปโหลดไว้อาจหายไปเงียบๆ
 
-**Solution: three storage tiers.** (1) Local disk, gzip-compressed when that saves at least 5%. (2) AES-256-GCM encrypted 1 MiB chunks in the database. (3) Encrypted objects on Wasabi under an org prefix. If a file is missing on disk at read time, the API **restores it from an encrypted copy and writes it back** without the user noticing. Encryption is fail-closed: if a file cannot be encrypted, it is not shipped off-server.
+**วิธีแก้: เก็บ 3 ชั้น** (1) ดิสก์เซิร์ฟเวอร์ บีบ gzip ถ้าลดขนาดได้ตั้งแต่ 5% (2) สำเนาเข้ารหัส AES-256-GCM เป็นชิ้นละ 1 MiB ในฐานข้อมูล (3) object เข้ารหัสบน Wasabi ใต้ prefix ของโรงเรียน ถ้าเปิดอ่านแล้วไม่พบไฟล์บนดิสก์ API จะ**ถอดรหัสสำเนาแล้วเขียนกลับที่เดิม**โดยผู้ใช้ไม่รู้ตัว การเข้ารหัสเป็นแบบ fail-closed คือถ้าเข้ารหัสไม่สำเร็จ จะไม่ส่งไฟล์ออกนอกเซิร์ฟเวอร์
 
 ---
 
-## 5. Known trade-offs (on purpose)
+## 5. Trade-off ที่เลือกโดยตั้งใจ
 
-| Decision | Benefit | Cost / next step |
+| การตัดสินใจ | ข้อดี | ต้นทุน / ก้าวต่อไป |
 |---|---|---|
-| Rate limiters, login lockouts, the dedup lock and the chat hub are in memory | Simple, no Redis to operate | The API must run as **one instance**. Scaling out means moving this state to Redis or the DB |
-| Shared schema + `org_id` | Cheap, one migration path | Needs discipline, so tests enforce the rules |
-| Workers run as goroutines in the API process | No external scheduler | Jobs are idempotent and re-run at boot to make up for restarts |
-| AI is charged only after successful storage | Users never pay for failed jobs | A small gap remains when users cancel mid-way, and the owner accepted it |
+| rate limiter, ตัวล็อกบัญชี, ตัวล็อกกันซ้ำ และ chat hub อยู่ในหน่วยความจำ | เรียบง่าย ไม่ต้องดูแล Redis | API ต้องรัน **instance เดียว** ถ้าจะ scale ต้องย้ายสถานะไป Redis หรือฐานข้อมูล |
+| Schema ร่วม + `org_id` | ต้นทุนต่ำ migration เส้นทางเดียว | ต้องมีวินัย จึงใช้เทสต์บังคับกฎ |
+| Worker เป็น goroutine ใน process เดียวกับ API | ไม่ต้องมีตัวตั้งเวลาภายนอก | ทุกงานรันซ้ำได้ (idempotent) และรันตอนบูตเพื่อชดเชยการรีสตาร์ท |
+| หักเครดิต AI หลังจัดเก็บสำเร็จเท่านั้น | ผู้ใช้ไม่เสียเครดิตกับงานที่ล้มเหลว | ยังมีช่องว่างเล็กน้อยเมื่อผู้ใช้ยกเลิกกลางทาง ซึ่งเจ้าของระบบยอมรับ |
 
 ---
 
-## 6. Testing & quality
+## 6. การทดสอบและคุณภาพ
 
-- **Backend:** unit + integration tests against a real MySQL test database. 761 top-level tests (789 including subtests), 0 failing.
-- **Frontend:** Vitest, 1,047 tests in 105 files.
-- **Architecture tests** that scan the Go source for tenant and security rule violations.
-- **CI:** GitHub Actions builds the Go binary and the Angular app, then publishes a Docker image to GHCR.
+- **Backend:** unit + integration test กับฐานข้อมูล MySQL สำหรับทดสอบจริง 761 เทสต์ระดับบนสุด (789 รวม subtest) ล้ม 0
+- **Frontend:** Vitest 1,047 เทสต์ ใน 105 ไฟล์
+- **เทสต์เชิงสถาปัตยกรรม** ที่สแกนซอร์ส Go หาการฝ่าฝืนกฎเรื่องการแยกโรงเรียนและความปลอดภัย
+- **CI:** GitHub Actions build ไบนารี Go และแอป Angular แล้ว publish Docker image ขึ้น GHCR
 
 ---
 
-## Repository layout (this showcase)
+## โครงสร้าง repo นี้
 
 ```
 .
-├── README.md                 ← you are here
+├── README.md                 ← ฉบับภาษาไทย (หน้านี้)
+├── README.en.md              ← English version
 └── docs/
-    ├── architecture.md       ← request lifecycle, upload pipeline, data model, deployment
-    └── screenshots/          ← masked UI captures
+    ├── architecture.md       ← วงจรคำขอ, ขั้นตอนอัปโหลด, โครงสร้างข้อมูล, การ deploy
+    ├── architecture.en.md    ← English version
+    └── screenshots/          ← ภาพหน้าจอที่ปิดข้อมูลแล้ว
 ```
 
-*The source code is not published. Ask me if you would like a walkthrough.*
+*ซอร์สโค้ดไม่เปิดเผย หากต้องการดูการสาธิตระบบ ติดต่อผมได้ครับ*
