@@ -231,18 +231,46 @@ erDiagram
 
 ```mermaid
 flowchart LR
-    Dev[git push] --> GH[GitHub Actions]
-    GH -->|go build + vet| IMG[Docker image → GHCR<br/>tag: branch, sha-xxxxxxx]
-    GH -->|ng build| FE[Static bundle]
-    FE --> HOST[Firebase Hosting / CDN]
-    IMG --> VM[Docker host<br/>dbsetup → server]
-    VM --> DB[(Managed MySQL)]
-    VM --> W[(Wasabi)]
-    subgraph OnPrem["ทางเลือกติดตั้งในโรงเรียน"]
-        NG[nginx container<br/>/api → backend:8001<br/>WS upgrade, body 25 MB]
+    subgraph Dev["เครื่องนักพัฒนา (ผม)"]
+        SRC[ซอร์สโค้ด]
+        FEB[npm run build:firebase<br/>Angular production build]
+        BEB[docker build<br/>Go API image]
     end
+
+    subgraph Hosting["Firebase"]
+        FH[Firebase Hosting<br/>หน้าเว็บ Angular]
+    end
+
+    REG[(Docker Hub<br/>image registry)]
+
+    subgraph Server["เซิร์ฟเวอร์ที่หัวหน้าทีมดูแล"]
+        PULL[docker pull + run]
+        API[Go API container<br/>dbsetup → server]
+        DB[(MySQL / MariaDB)]
+    end
+
+    W[(Wasabi S3)]
+    U[ผู้ใช้ / เบราว์เซอร์]
+
+    SRC --> FEB -->|firebase deploy| FH
+    SRC --> BEB -->|docker push| REG
+    REG -->|หัวหน้า pull ไปขึ้นเอง| PULL --> API
+    API --> DB
+    API --> W
+    U --> FH
+    U -->|REST / WebSocket| API
 ```
 
-- `dbsetup` รันก่อน server ทุกครั้งที่ container เริ่ม รันซ้ำได้ และสร้างหรือขยาย schema แบบเพิ่มอย่างเดียว
-- ความลับส่งเข้าตอนรัน ไม่ฝังใน image ใน production เซิร์ฟเวอร์**ไม่ยอมบูต**ถ้า JWT secret เป็นค่าเริ่มต้นหรือซ้ำกัน
-- อ้างอิง image ด้วย tag `sha-` เพื่อย้อนเวอร์ชันได้
+**ขั้นตอนที่ทำจริง**
+
+1. **Frontend:** build บนเครื่องตัวเองด้วย config สำหรับ Firebase แล้วสั่ง `firebase deploy` ขึ้น Firebase Hosting โดยตรง
+2. **Backend:** build เป็น Docker image แล้ว push ขึ้น Docker Hub (ใช้ access token ไม่ใช้รหัสผ่านบัญชี)
+3. **หัวหน้าทีม** pull image ไปรันบนเซิร์ฟเวอร์ที่ดูแลเอง ส่วนการตั้งค่าและความลับของ production เป็นหน้าที่ฝั่งเซิร์ฟเวอร์
+
+**สิ่งที่ออกแบบไว้ให้ส่งต่องานแบบนี้ได้ปลอดภัย**
+
+- **image เดียวใช้ได้ทุกที่** ความลับ (กุญแจ JWT, กุญแจเข้ารหัส, ข้อมูลฐานข้อมูล) ส่งเข้าตอนรันผ่าน environment ไม่ฝังใน image จึงส่ง image ให้คนอื่นไปรันได้โดยไม่เปิดเผยความลับ
+- **`dbsetup` รันก่อน server ทุกครั้งที่ container เริ่ม** รันซ้ำได้ และสร้างหรือขยาย schema แบบเพิ่มอย่างเดียว ผู้ที่ pull ไปขึ้นจึงไม่ต้องรัน migration เอง
+- **ใน production เซิร์ฟเวอร์ไม่ยอมบูต**ถ้า JWT secret เป็นค่าเริ่มต้นหรือซ้ำกัน ตั้งค่าผิดจะรู้ทันทีตอนเริ่ม ไม่ใช่หลังเปิดใช้งาน
+- **frontend ต่างโดเมนกับ backend** backend จึงต้องตั้ง CORS ให้ตรงกับโดเมนของ Firebase และต้องเป็น HTTPS ทั้งคู่
+- GitHub Actions ใช้ตรวจว่า backend และ frontend build ผ่านทุกครั้งที่ push แต่ไม่ได้ใช้ deploy

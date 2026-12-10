@@ -17,7 +17,7 @@
 | **AI / OCR** | Google Gemini (field extraction) · Tesseract · Typhoon OCR · AksonOCR |
 | **Storage** | Local disk + encrypted DB chunks + Wasabi (S3-compatible) |
 | **Edge client** | Python scan agent (FastAPI, watchdog, PyMuPDF) on staff PCs |
-| **DevOps** | Docker, GitHub Actions → GHCR, Firebase Hosting |
+| **DevOps** | Docker image shipped via Docker Hub, Firebase Hosting, GitHub Actions (build checks) |
 
 **Scale (from source):** ~40k lines of Go · ~34k lines of TypeScript · ~298 API routes · **761 backend tests + 1,047 frontend tests**, all passing.
 
@@ -52,7 +52,7 @@ flowchart LR
     end
 
     subgraph Edge
-        CDN[Static Hosting<br/>Firebase / CDN]
+        CDN[Firebase Hosting<br/>Angular build]
     end
 
     subgraph API["Go API · Fiber (single binary)"]
@@ -242,7 +242,7 @@ stateDiagram-v2
 - **Backend:** unit + integration tests against a real MySQL test database. 761 top-level tests (789 including subtests), 0 failing.
 - **Frontend:** Vitest, 1,047 tests in 105 files.
 - **Architecture tests** that scan the Go source for tenant and security rule violations.
-- **CI:** GitHub Actions builds the Go binary and the Angular app, then publishes a Docker image to GHCR.
+- **CI:** GitHub Actions checks that the Go and Angular builds pass on every push.
 
 ---
 

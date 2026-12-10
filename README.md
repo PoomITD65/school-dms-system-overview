@@ -17,7 +17,7 @@
 | **AI / OCR** | Google Gemini (ดึงข้อมูลเป็นฟิลด์) · Tesseract · Typhoon OCR · AksonOCR |
 | **ที่เก็บไฟล์** | ดิสก์เซิร์ฟเวอร์ + สำเนาเข้ารหัสในฐานข้อมูล + Wasabi (S3-compatible) |
 | **โปรแกรมฝั่งเครื่องผู้ใช้** | Scan Agent ภาษา Python (FastAPI, watchdog, PyMuPDF) ติดตั้งที่เครื่องเจ้าหน้าที่ |
-| **DevOps** | Docker, GitHub Actions → GHCR, Firebase Hosting |
+| **DevOps** | Docker image ส่งผ่าน Docker Hub, Firebase Hosting, GitHub Actions (ตรวจ build) |
 
 **ขนาดระบบ (นับจากซอร์สโค้ด):** Go ~40,000 บรรทัด · TypeScript ~34,000 บรรทัด · API ~298 route · **เทสต์ backend 761 ตัว + frontend 1,047 ตัว ผ่านทั้งหมด**
 
@@ -52,7 +52,7 @@ flowchart LR
     end
 
     subgraph Edge
-        CDN[Static Hosting<br/>Firebase / CDN]
+        CDN[Firebase Hosting<br/>Angular build]
     end
 
     subgraph API["Go API · Fiber (ไบนารีเดียว)"]
@@ -242,7 +242,7 @@ stateDiagram-v2
 - **Backend:** unit + integration test กับฐานข้อมูล MySQL สำหรับทดสอบจริง 761 เทสต์ระดับบนสุด (789 รวม subtest) ล้ม 0
 - **Frontend:** Vitest 1,047 เทสต์ ใน 105 ไฟล์
 - **เทสต์เชิงสถาปัตยกรรม** ที่สแกนซอร์ส Go หาการฝ่าฝืนกฎเรื่องการแยกโรงเรียนและความปลอดภัย
-- **CI:** GitHub Actions build ไบนารี Go และแอป Angular แล้ว publish Docker image ขึ้น GHCR
+- **CI:** GitHub Actions ตรวจว่า Go และ Angular build ผ่านทุกครั้งที่ push
 
 ---
 

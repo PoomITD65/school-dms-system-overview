@@ -227,22 +227,50 @@ erDiagram
 
 All workers are **idempotent**, also run at boot to make up for restarts, skip suspended tenants, and write audit entries as the `system` user.
 
-## 6. Deployment topology
+## 6. Deployment
 
 ```mermaid
 flowchart LR
-    Dev[git push] --> GH[GitHub Actions]
-    GH -->|go build + vet| IMG[Docker image → GHCR<br/>tags: branch, sha-xxxxxxx]
-    GH -->|ng build| FE[Static bundle]
-    FE --> HOST[Firebase Hosting / CDN]
-    IMG --> VM[Docker host<br/>dbsetup → server]
-    VM --> DB[(Managed MySQL)]
-    VM --> W[(Wasabi)]
-    subgraph On-prem option
-        NG[nginx container<br/>/api → backend:8001<br/>WS upgrade, 25 MB body]
+    subgraph Dev["Developer machine (me)"]
+        SRC[Source code]
+        FEB[npm run build:firebase<br/>Angular production build]
+        BEB[docker build<br/>Go API image]
     end
+
+    subgraph Hosting["Firebase"]
+        FH[Firebase Hosting<br/>Angular web app]
+    end
+
+    REG[(Docker Hub<br/>image registry)]
+
+    subgraph Server["Server run by the team lead"]
+        PULL[docker pull + run]
+        API[Go API container<br/>dbsetup → server]
+        DB[(MySQL / MariaDB)]
+    end
+
+    W[(Wasabi S3)]
+    U[Users / browser]
+
+    SRC --> FEB -->|firebase deploy| FH
+    SRC --> BEB -->|docker push| REG
+    REG -->|team lead pulls and runs it| PULL --> API
+    API --> DB
+    API --> W
+    U --> FH
+    U -->|REST / WebSocket| API
 ```
 
-- `dbsetup` runs before the server at every container start. It is idempotent and creates or extends the schema additively.
-- Secrets are injected at runtime and never baked into the image. In production the server **refuses to boot** with default or duplicate JWT secrets.
-- Images are pinned by `sha-` tag for rollback.
+**How it was actually shipped**
+
+1. **Frontend:** built on my machine with the Firebase config, then deployed straight to Firebase Hosting with `firebase deploy`.
+2. **Backend:** built as a Docker image and pushed to Docker Hub (with an access token, not the account password).
+3. **The team lead** pulled the image and ran it on the server they manage. Production configuration and secrets live on the server side.
+
+**What makes this hand-off safe**
+
+- **One image runs anywhere.** Secrets (JWT keys, encryption key, database credentials) are injected at runtime through the environment and never baked into the image, so the image can be handed to someone else without exposing them.
+- **`dbsetup` runs before the server at every container start.** It is idempotent and only adds to the schema, so whoever runs the image never has to run migrations by hand.
+- **In production the server refuses to boot** with default or duplicate JWT secrets, so a bad configuration shows up at start-up, not after go-live.
+- **The frontend and backend live on different domains,** so the backend's CORS allow-list must match the Firebase domain, and both must use HTTPS.
+- GitHub Actions checks that the backend and frontend build on every push, but it is not used to deploy.
