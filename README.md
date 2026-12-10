@@ -56,7 +56,7 @@ flowchart LR
     end
 
     subgraph API["Go API · Fiber (ไบนารีเดียว)"]
-        MW[ชุด Middleware<br/>recover → log → security headers<br/>→ CORS → rate limit → JWT → auth snapshot]
+        MW[ชุด Middleware<br/>body limit → recover → log → security headers<br/>→ CORS → JWT → auth snapshot → org scope]
         H[Handlers<br/>เอกสาร · คำร้อง · ยอดค้าง<br/>OCR · storage · platform admin]
         WS[WebSocket hub<br/>ยืนยันตัวด้วยตั๋วใช้ครั้งเดียว]
         WK[Background workers<br/>ล้างถังขยะ · archive แชต<br/>ล้างงานตัดค้าง · แจ้งเตือนความเสี่ยง]
@@ -93,6 +93,12 @@ flowchart LR
 - **รู้ว่าเป็นโรงเรียนไหนจาก token ที่เซิร์ฟเวอร์เซ็นเท่านั้น** ไม่เชื่อค่าที่ผู้ใช้ส่งมา ทุกฟังก์ชันที่เข้าถึงข้อมูลรับ `orgID` เป็นพารามิเตอร์แรก
 - **เปลี่ยน schema แบบเพิ่มอย่างเดียว (additive)** คอลัมน์ใหม่ต้อง nullable หรือมีค่าเริ่มต้น โค้ดเก่าและใหม่จึงรันกับฐานข้อมูลเดียวกันได้
 - **เทสต์เชิงสถาปัตยกรรม** มีเทสต์ที่สแกนซอร์สโค้ดแล้วทำให้ build ล้มเมื่อฝ่าฝืนกฎ เช่น "ทุกตารางที่มี `org_id` ต้องอยู่ในลำดับการลบโรงเรียน" หรือ "route ของผู้ดูแลแพลตฟอร์มต้องอยู่หลังด่านตรวจสิทธิ์"
+
+### Middleware: ด่านที่ทุกคำขอต้องผ่าน
+
+ทุกคำขอผ่านด่านเรียงลำดับตายตัว: จำกัดขนาด body → กัน panic → log → security headers → CORS → ตรวจ JWT (secret แยกตามกลุ่มผู้ใช้) → auth snapshot (อ่านสิทธิ์สดจาก DB) → กำหนดขอบเขตโรงเรียน ด่านที่ไม่ใช้ฐานข้อมูลอยู่ก่อนด่านที่ใช้ คำขอขยะจึงถูกตัดก่อนกินทรัพยากร ส่วน rate limit และการล็อกบัญชีติดเฉพาะจุดเสี่ยง เช่น ล็อกอินและ OTP
+
+รายละเอียดทีละชั้น เหตุผลของลำดับ บทเรียนจากระบบจริง และโค้ดตัวอย่าง: **[docs/architecture.md → Middleware ทีละชั้น](docs/architecture.md#11-middleware-ทีละชั้น)**
 
 ---
 

@@ -10,13 +10,13 @@
 
 ```mermaid
 flowchart TD
-    R[HTTP request] --> P1[กัน panic]
+    R[HTTP request] --> P0[BodyLimit 25 MB<br/>ระดับ server]
+    P0 --> P1[กัน panic]
     P1 --> P2[บันทึก log คำขอ]
     P2 --> P3[Security headers<br/>ตามแนว OWASP]
     P3 --> P4[CORS allow-list]
-    P4 --> P5[จำกัดขนาด body 25 MB]
-    P5 --> G{กลุ่ม route}
-    G -->|สาธารณะ| PUB[Landing, branding,<br/>endpoint ล็อกอิน]
+    P4 --> G{กลุ่ม route}
+    G -->|สาธารณะ| PUB[Landing, branding, ล็อกอิน<br/>+ rate limit / AuthGate รายจุด]
     G -->|/student, /alumni| SJ[JWT นักเรียน / ศิษย์เก่า<br/>secret แยกกัน]
     G -->|เจ้าหน้าที่| J[ตรวจ JWT เจ้าหน้าที่]
     J --> SNAP[Auth snapshot<br/>อ่าน role, แผนก, สถานะจาก DB<br/>แคช 20 วินาที]
@@ -35,6 +35,88 @@ flowchart TD
 - กลุ่มเจ้าหน้าที่ใช้ prefix ว่าง จึงครอบทุก route ที่ลงทะเบียนหลังมัน route สาธารณะต้องลงทะเบียนก่อน
 - ไฟล์ที่อัปโหลดไม่ถูกเสิร์ฟแบบ static ทุกการอ่านไฟล์ต้องผ่าน API ที่ตรวจสิทธิ์ เพราะ path ของไฟล์เดาได้
 - อ่าน IP ผู้ใช้จาก `X-Forwarded-For` **จากทางขวา** ตามจำนวน proxy ที่ตั้งไว้ว่าเชื่อถือได้ เพราะค่าซ้ายสุดปลอมได้
+
+## 1.1 Middleware ทีละชั้น
+
+| ลำดับ | ชั้น | ทำอะไร | ถ้าไม่มีจะเกิดอะไร |
+|---|---|---|---|
+| 0 | **BodyLimit 25 MB** (ตั้งที่ระดับ server) | ปฏิเสธคำขอที่ใหญ่เกินตั้งแต่ตอนอ่าน body | คำขอขนาดใหญ่กินหน่วยความจำจนเซิร์ฟเวอร์ล่มได้ |
+| 1 | **Recover** | จับ panic แล้วตอบ 500 ให้คำขอนั้นคำขอเดียว | บั๊กจุดเดียวทำให้ process ทั้งตัวดับ ผู้ใช้ทุกคนหลุด |
+| 2 | **Logger** | บันทึกเมธอด path สถานะ และเวลาที่ใช้ (ไม่บันทึก token หรือรหัสผ่าน) | สืบปัญหาย้อนหลังไม่ได้ |
+| 3 | **Security headers** | ส่ง header ป้องกันพื้นฐานตามแนว OWASP เช่น ห้าม sniff ชนิดไฟล์ ห้ามฝังเฟรม ห้ามแคชข้อมูลลับ | เบราว์เซอร์ไม่ช่วยกัน clickjacking หรือการเดาชนิดไฟล์ |
+| 4 | **CORS allow-list** | อนุญาตเฉพาะ origin ของหน้าเว็บที่ตั้งไว้ ไม่ใช้ `*` | เว็บอื่นเรียก API แทนผู้ใช้จากเบราว์เซอร์ได้ |
+| 5 | **ตรวจ JWT** (แยกตามกลุ่ม route) | ตรวจลายเซ็นด้วย secret ของกลุ่มนั้น (เจ้าหน้าที่ / นักเรียน / ศิษย์เก่า) และตรวจวันหมดอายุ | token ของกลุ่มที่เครดิตอ่อนกว่าเอาไปใช้กับ route เจ้าหน้าที่ได้ |
+| 6 | **Auth snapshot** | อ่านบทบาท แผนก สถานะบัญชี และสถานะโรงเรียนจาก DB (แคช 20 วินาที) | ระงับบัญชีหรือลดสิทธิ์แล้วยังใช้ได้จนกว่า token หมดอายุ (8 ชม.) |
+| 7 | **กำหนดขอบเขตโรงเรียน (org scope)** | ใส่ `org_id` จาก token ลงใน context ของคำขอ handler อ่านจากที่นี่เท่านั้น | ผู้ใช้ส่ง `org_id` ของโรงเรียนอื่นมาแล้วเห็นข้อมูลข้ามโรงเรียน |
+| 8 | **ด่านเฉพาะกลุ่ม** | ผู้ดูแลแพลตฟอร์มต้องมี role `platform_admin` และ org `platform` | เจ้าหน้าที่โรงเรียนเข้าหน้าจัดการทุกโรงเรียนได้ |
+
+**ด่านเฉพาะจุด (ไม่ได้ครอบทุก route)**
+
+- **Rate limit** ติดเฉพาะจุดที่เสี่ยงต่อการเดาหรือสแปม ได้แก่ ล็อกอิน ขอ OTP ยื่น KYC ค้นชื่อศิษย์เก่า ตรวจไฟล์ซ้ำล่วงหน้า และส่งข้อความแชต
+- **ล็อกบัญชีและ IP** ล็อกอินผิด 5 ครั้งใน 5 นาทีล็อกบัญชี 5 นาที (แต่ละโรงเรียนปรับได้) ผิด 20 ครั้งล็อก IP ชื่อผู้ใช้ถูก normalize ก่อนนับ เพราะฐานข้อมูลเทียบชื่อแบบไม่สนตัวพิมพ์
+- **AuthGate** ให้คำขอที่ตรวจรหัสผ่าน OTP หรือ PIN ของบัญชีเดียวกันทำทีละคำขอ กันการยิงขนานหลายคำขอพร้อมกันเพื่อหลบตัวนับครั้งที่ผิด
+
+### ทำไมลำดับถึงสำคัญ
+
+- **ด่านถูกวางไว้ก่อนด่านแพง** การจำกัดขนาด body และ CORS ไม่ต้องใช้ฐานข้อมูล จึงอยู่ก่อนการตรวจ JWT และ auth snapshot ที่ต้องอ่าน DB คำขอขยะจึงถูกตัดก่อนจะกินทรัพยากร
+- **Recover ต้องอยู่นอกสุด** (หลัง BodyLimit ที่ทำในระดับ server) เพื่อให้จับ panic จากทุกชั้นที่อยู่ข้างในได้
+- **Auth snapshot ต้องมาก่อน org scope** เพราะถ้าโรงเรียนถูกระงับ ต้องปฏิเสธก่อนจะเอา `org_id` ไปใช้
+- **กลุ่ม route ลงทะเบียนตามลำดับ** route สาธารณะต้องลงทะเบียนก่อนกลุ่มเจ้าหน้าที่ที่ใช้ prefix ว่าง (ดูกับดักด้านบน)
+
+### บทเรียนจากระบบจริง
+
+- **401 กับ 503 คนละความหมาย** เดิมตอนฐานข้อมูลขัดข้อง auth snapshot ตอบ 401 หน้าเว็บจึงคิดว่า token หมดอายุและพาผู้ใช้ไปหน้าล็อกอินทั้งระบบ ตอนนี้ตอบ 503 และหน้าเว็บคงเซสชันไว้แล้วลองใหม่
+- **อ่าน IP จากทางขวาของ `X-Forwarded-For`** ค่าซ้ายสุดผู้ใช้ใส่เองได้ ถ้าเชื่อค่านั้น ผู้โจมตีจะเปลี่ยน IP ปลอมไปเรื่อยๆ เพื่อหลบการล็อก IP ได้ และถ้าตั้งจำนวน proxy ไม่ตรง ทั้งโรงเรียนจะใช้ตัวนับ IP ร่วมกันแล้วโดนล็อกพร้อมกัน
+- **กับดัก prefix ของ Fiber** route ใหม่ที่ขึ้นต้นเหมือนกลุ่ม `/student` ถูกด่านของนักเรียนดักและตอบ 401 เคยเกิดจริง จึงเขียนเทสต์ที่ประกอบ route ทั้งหมดแล้วยิงตรวจ
+- **WebSocket ส่ง header ไม่ได้** แชตจึงไม่ผ่านด่าน JWT ปกติ แต่ใช้ตั๋วอายุ 45 วินาทีที่ใช้ได้ครั้งเดียว ขอผ่าน REST ที่ผ่านด่านครบแล้ว
+
+### โค้ดตัวอย่าง: ลำดับ middleware
+
+> โค้ดนี้เขียนขึ้นใหม่เพื่ออธิบายรูปแบบเท่านั้น ไม่ได้คัดลอกจากซอร์สของระบบจริง
+
+```go
+app := fiber.New(fiber.Config{BodyLimit: 25 << 20}) // 0. ตัดคำขอใหญ่ตั้งแต่ระดับ server
+
+app.Use(recover.New())          // 1. panic ไม่ทำให้ process ดับ
+app.Use(logger.New())           // 2. ไม่ log header Authorization
+app.Use(securityHeaders())      // 3. nosniff, frame deny, no-store
+app.Use(cors.New(cors.Config{   // 4. allow-list เท่านั้น
+    AllowOrigins: cfg.AllowedOrigins,
+}))
+
+api := app.Group("/api/v1")
+
+// สาธารณะ: ต้องลงทะเบียนก่อนกลุ่มเจ้าหน้าที่ที่ใช้ prefix ว่าง
+api.Post("/auth/login", loginLimiter, authGate, h.StaffLogin)
+
+// นักเรียน / ศิษย์เก่า: secret คนละชุด
+student := api.Group("/student", jwtFor(cfg.StudentSecret))
+student.Get("/petitions", h.MyPetitions)
+
+// เจ้าหน้าที่: JWT → snapshot → org scope
+staff := api.Group("", jwtFor(cfg.StaffSecret), authSnapshot(20*time.Second), orgScope())
+staff.Get("/documents", h.ListDocuments)
+
+// ผู้ดูแลแพลตฟอร์ม: ซ้อนบนกลุ่มเจ้าหน้าที่ แล้วตรวจ role + org พิเศษ
+platform := staff.Group("/platform", requirePlatformAdmin())
+platform.Post("/orgs/:id/suspend", h.SuspendOrg)
+
+func authSnapshot(ttl time.Duration) fiber.Handler {
+    return func(c *fiber.Ctx) error {
+        snap, err := snapshots.Get(c.UserContext(), userID(c), ttl)
+        switch {
+        case err != nil:
+            return fiber.NewError(503, "AUTH_STATUS_UNAVAILABLE") // ไม่ใช่ 401
+        case snap.Disabled || snap.OrgSuspended:
+            return fiber.NewError(401, "ACCOUNT_DISABLED")
+        case issuedAt(c).Before(snap.TokenValidAfter):
+            return fiber.NewError(401, "SESSION_REVOKED")
+        }
+        c.Locals("auth", snap) // handler ใช้ role/แผนกจากตรงนี้ ไม่ใช่จาก claims
+        return c.Next()
+    }
+}
+```
 
 ## 2. ขั้นตอนอัปโหลด
 

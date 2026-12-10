@@ -10,13 +10,13 @@ Each request passes through a fixed middleware chain before it reaches business 
 
 ```mermaid
 flowchart TD
-    R[HTTP request] --> P1[Recover panic]
+    R[HTTP request] --> P0[BodyLimit 25 MB<br/>server level]
+    P0 --> P1[Recover panic]
     P1 --> P2[Request logger]
     P2 --> P3[Security headers<br/>OWASP baseline]
     P3 --> P4[CORS allow-list]
-    P4 --> P5[Body limit 25 MB]
-    P5 --> G{Route group}
-    G -->|public| PUB[Landing, branding,<br/>login endpoints]
+    P4 --> G{Route group}
+    G -->|public| PUB[Landing, branding, login<br/>+ per-route rate limit / AuthGate]
     G -->|/student, /alumni| SJ[Student / Alumni JWT<br/>separate secrets]
     G -->|staff| J[Staff JWT verify]
     J --> SNAP[Auth snapshot<br/>role, dept, status from DB<br/>20 s cache]
@@ -35,6 +35,88 @@ flowchart TD
 - The staff group uses an empty prefix, so it covers every route registered after it. Public routes must be registered first.
 - Uploaded files are never served statically. Every file read goes through an API that checks permissions, because storage paths can be guessed.
 - The client IP is read from `X-Forwarded-For` **from the right**, using a configured number of trusted proxy hops, because the left-most value can be spoofed.
+
+## 1.1 Middleware, layer by layer
+
+| # | Layer | What it does | What goes wrong without it |
+|---|---|---|---|
+| 0 | **BodyLimit 25 MB** (server level) | Rejects oversized requests while the body is read | Large requests can exhaust memory and take the server down |
+| 1 | **Recover** | Catches a panic and answers 500 for that one request | One bug kills the whole process and logs out every user |
+| 2 | **Logger** | Logs method, path, status and latency (never tokens or passwords) | No way to investigate incidents afterwards |
+| 3 | **Security headers** | Sends OWASP baseline headers, such as no MIME sniffing, no framing, no caching of sensitive responses | The browser does not help against clickjacking or content-type confusion |
+| 4 | **CORS allow-list** | Allows only the configured web origins, never `*` | Other sites can call the API from the user's browser |
+| 5 | **JWT verification** (per route group) | Verifies the signature with that group's secret (staff / student / alumni) and checks expiry | A token from a group with weaker credentials could be used on staff routes |
+| 6 | **Auth snapshot** | Loads role, department, account status and school status from the DB (20 s cache) | A suspended or downgraded account keeps working until its token expires (8 h) |
+| 7 | **Org scope** | Puts the `org_id` from the token into the request context. Handlers read it only from there | A user sends another school's `org_id` and reads its data |
+| 8 | **Group guards** | Platform admin routes require role `platform_admin` and org `platform` | School staff reach the console that manages every school |
+
+**Per-route guards (not applied to every route)**
+
+- **Rate limits** sit only where guessing or spam is a risk: login, OTP requests, KYC submission, alumni name search, the duplicate pre-check, and chat messages.
+- **Account and IP lockout.** 5 failed logins in 5 minutes lock the account for 5 minutes (each school can tune this). 20 failures lock the IP. Usernames are normalized before counting, because the database compares names case-insensitively.
+- **AuthGate** runs password, OTP and PIN checks for the same account one at a time, so parallel requests cannot slip past the failure counter.
+
+### Why the order matters
+
+- **Cheap checks run before expensive ones.** Body limit and CORS need no database, so they run before JWT verification and the auth snapshot, which do. Junk requests are dropped before they cost anything.
+- **Recover is the outermost middleware** (after the server-level body limit), so it catches panics from every layer inside it.
+- **The auth snapshot runs before org scope.** If a school is suspended, the request is rejected before its `org_id` is used.
+- **Route groups are registered in order.** Public routes come before the staff group, which has an empty prefix (see the pitfalls above).
+
+### Lessons from production
+
+- **401 and 503 mean different things.** When the database hiccupped, the auth snapshot used to answer 401. The SPA read that as an expired token and sent every user back to the login page. It now answers 503, and the SPA keeps the session and retries.
+- **Read the IP from the right side of `X-Forwarded-For`.** The client controls the left-most value. Trusting it would let an attacker rotate fake IPs to dodge the IP lockout. If the trusted hop count is wrong, a whole school shares one IP counter and gets locked out together.
+- **Fiber prefix pitfall.** A new route that started like the `/student` group was caught by the student guard and returned 401. This really happened, so a test now assembles all routes and probes them.
+- **WebSocket cannot send headers.** Chat does not go through the normal JWT layer. The client first gets a 45-second single-use ticket from a REST endpoint that does pass every layer.
+
+### Example code: middleware order
+
+> Written from scratch to illustrate the pattern. It is not copied from the real system's source.
+
+```go
+app := fiber.New(fiber.Config{BodyLimit: 25 << 20}) // 0. drop big requests at server level
+
+app.Use(recover.New())          // 1. a panic does not kill the process
+app.Use(logger.New())           // 2. never logs the Authorization header
+app.Use(securityHeaders())      // 3. nosniff, frame deny, no-store
+app.Use(cors.New(cors.Config{   // 4. allow-list only
+    AllowOrigins: cfg.AllowedOrigins,
+}))
+
+api := app.Group("/api/v1")
+
+// Public: must be registered before the empty-prefix staff group
+api.Post("/auth/login", loginLimiter, authGate, h.StaffLogin)
+
+// Students / alumni: separate signing secrets
+student := api.Group("/student", jwtFor(cfg.StudentSecret))
+student.Get("/petitions", h.MyPetitions)
+
+// Staff: JWT → snapshot → org scope
+staff := api.Group("", jwtFor(cfg.StaffSecret), authSnapshot(20*time.Second), orgScope())
+staff.Get("/documents", h.ListDocuments)
+
+// Platform admin: nested in the staff group, then role + special org check
+platform := staff.Group("/platform", requirePlatformAdmin())
+platform.Post("/orgs/:id/suspend", h.SuspendOrg)
+
+func authSnapshot(ttl time.Duration) fiber.Handler {
+    return func(c *fiber.Ctx) error {
+        snap, err := snapshots.Get(c.UserContext(), userID(c), ttl)
+        switch {
+        case err != nil:
+            return fiber.NewError(503, "AUTH_STATUS_UNAVAILABLE") // not 401
+        case snap.Disabled || snap.OrgSuspended:
+            return fiber.NewError(401, "ACCOUNT_DISABLED")
+        case issuedAt(c).Before(snap.TokenValidAfter):
+            return fiber.NewError(401, "SESSION_REVOKED")
+        }
+        c.Locals("auth", snap) // handlers use role/department from here, not from claims
+        return c.Next()
+    }
+}
+```
 
 ## 2. Upload pipeline
 

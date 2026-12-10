@@ -56,7 +56,7 @@ flowchart LR
     end
 
     subgraph API["Go API · Fiber (single binary)"]
-        MW[Middleware chain<br/>recover → log → security headers<br/>→ CORS → rate limit → JWT → auth snapshot]
+        MW[Middleware chain<br/>body limit → recover → log → security headers<br/>→ CORS → JWT → auth snapshot → org scope]
         H[Handlers<br/>documents · petitions · obligations<br/>OCR · storage · platform admin]
         WS[WebSocket hub<br/>one-time ticket auth]
         WK[Background workers<br/>trash purge · chat archive<br/>split cleanup · risk alerts]
@@ -93,6 +93,12 @@ More diagrams (request lifecycle, upload pipeline, petition state machine, data 
 - **The tenant comes from the signed token, never from the request body.** Every data-access function takes `orgID` as its first parameter.
 - **Additive-only schema changes.** New columns are nullable or have defaults, so old and new code can run against the same database.
 - **Architecture tests.** Some tests scan the source tree and fail the build when a rule is broken, for example "every table with `org_id` must be in the tenant purge order" or "platform-admin routes must sit behind the admin guard".
+
+### Middleware: the gates every request passes
+
+Every request passes a fixed chain: body limit → recover → log → security headers → CORS → JWT (a separate secret per user group) → auth snapshot (live permissions from the DB) → org scope. Checks that need no database run before checks that do, so junk requests are dropped before they cost anything. Rate limits and account lockout sit only on risky routes such as login and OTP.
+
+Layer-by-layer details, why the order matters, lessons from production and example code: **[docs/architecture.en.md → Middleware, layer by layer](docs/architecture.en.md#11-middleware-layer-by-layer)**
 
 ---
 
