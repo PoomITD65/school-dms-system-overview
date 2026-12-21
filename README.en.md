@@ -104,17 +104,17 @@ Layer-by-layer details, why the order matters, lessons from production and examp
 
 ## 3. Screenshots (masked)
 
-| Portal selection | Staff dashboard |
+| Portal selection & staff sign-in | Staff dashboard |
 |---|---|
 | ![Portal selection](docs/screenshots/01-portal-select.png) | ![Dashboard](docs/screenshots/02-dashboard.png) |
-| **Petition inbox (staff)** | **Petition review & approval** |
+| **Petition inbox (finance)** | **Outstanding-balance check, payment confirmation & installment approval** |
 | ![Petition inbox](docs/screenshots/03-petition-inbox.png) | ![Petition review](docs/screenshots/04-petition-review-approval.png) |
-| **AI OCR: split one scanned PDF into 40 student records** | **Document version history** |
+| **AI OCR: split one scanned PDF into per-student records** | **Version history & uploading a new version** |
 | ![AI split](docs/screenshots/05-ai-ocr-split-confirm.png) | ![Version history](docs/screenshots/06-version-history.png) |
-| **Alumni self-service portal** | |
+| **Alumni self-service portal (dashboard)** | |
 | ![Alumni portal](docs/screenshots/07-alumni-portal.png) | |
 
-> School logo, staff and student names, student IDs, transcript content and payment-slip images are blurred. All data shown is test data.
+> Screenshots from the latest release (e-transcript). Student names and IDs, transcript content and payment-slip images are blurred. All data shown is test data.
 
 ---
 
